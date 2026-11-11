@@ -2,6 +2,14 @@
 
 Todas as mudanças relevantes do Engramind. Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); versões em [SemVer](https://semver.org/lang/pt-BR/).
 
+## [0.13.1] - 2026-11-11
+
+Limite de memória da api em produção.
+
+### Alterado
+
+- `docker-compose.yml` eleva o limite de memória do serviço `api` de 2 GiB para 4 GiB, mantendo 2 vCPU em `deploy.resources.limits`. O container só passa a valer o novo limite após ser recriado.
+
 ## [0.13.0] - 2026-11-04
 
 Modo app do consumidor: configurações exibidas, o próprio app e os canais criados (decisão 0035).
