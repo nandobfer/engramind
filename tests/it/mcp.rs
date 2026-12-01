@@ -72,6 +72,38 @@ async fn initialize_and_tools_list_follow_the_token() {
 }
 
 #[tokio::test]
+async fn listings_carry_the_cache_hints_required_by_2026_07_28() {
+    let context = TestContext::new().await;
+    let meta = json!({
+        "_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+        }
+    });
+    for method in [
+        "tools/list",
+        "resources/list",
+        "resources/templates/list",
+        "prompts/list",
+    ] {
+        let headers = [
+            ("MCP-Protocol-Version", "2026-07-28"),
+            ("Mcp-Method", method),
+        ];
+        let (status, listed) = context
+            .rpc_with(ADMIN_TOKEN, method, meta.clone(), &headers)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{method}: {listed}");
+        let result = &listed["result"];
+        assert!(result["ttlMs"].is_u64(), "{method}: {listed}");
+        assert!(
+            matches!(result["cacheScope"].as_str(), Some("public" | "private")),
+            "{method}: {listed}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn tools_carry_the_catalog_hints_and_flat_arguments() {
     let context = TestContext::new().await;
     let (_, listed) = context.rpc(ADMIN_TOKEN, "tools/list", json!({})).await;

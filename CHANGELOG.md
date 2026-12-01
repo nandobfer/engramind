@@ -2,6 +2,14 @@
 
 Todas as mudanças relevantes do Engramind. Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); versões em [SemVer](https://semver.org/lang/pt-BR/).
 
+## [0.13.2] - 2026-11-30
+
+Compatibilidade do MCP com clientes da especificação 2026-07-28.
+
+### Corrigido
+
+- `tools/list`, `resources/list`, `resources/templates/list` e `prompts/list` passam a trazer `ttlMs` e `cacheScope`, obrigatórios na especificação MCP 2026-07-28 (SEP-2549). Sem eles, clientes nessa versão (como o OpenCode 2.4) rejeitavam a listagem e marcavam o servidor como falho. A correção vem da atualização do `rmcp` de 3.4 para 3.12, que preenche os campos ausentes (`ttlMs: 0`, `cacheScope: "private"`).
+
 ## [0.13.1] - 2026-11-11
 
 Limite de memória da api em produção.
