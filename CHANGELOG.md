@@ -9,6 +9,7 @@ Compatibilidade do MCP com clientes da especificação 2026-07-28.
 ### Corrigido
 
 - `tools/list`, `resources/list`, `resources/templates/list` e `prompts/list` passam a trazer `ttlMs` e `cacheScope`, obrigatórios na especificação MCP 2026-07-28 (SEP-2549). Sem eles, clientes nessa versão (como o OpenCode 2.4) rejeitavam a listagem e marcavam o servidor como falho. A correção vem da atualização do `rmcp` de 3.4 para 3.12, que preenche os campos ausentes (`ttlMs: 0`, `cacheScope: "private"`).
+- O `Dockerfile` baixa o ONNX Runtime 1.31.1 do pacote NuGet `Microsoft.ML.OnnxRuntime`, conferido por SHA-256, em vez dos releases do GitHub, que respondem 404 desde 2026-11-17 e quebravam o build da imagem. A `libonnxruntime.so` do pacote é idêntica byte a byte à do release.
 
 ## [0.13.1] - 2026-11-11
 

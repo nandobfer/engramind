@@ -4,9 +4,11 @@
 ARG RUST_VERSION=1.98.0
 ARG LITESTREAM_VERSION=0.5.17
 # ONNX Runtime do provedor local de embeddings (007): versão fixa, compatível com o `ort`
-# 2.0.0-rc.15 do `fastembed` (exige 1.24 ou mais nova), conferida por SHA-256.
+# 2.0.0-rc.15 do `fastembed` (exige 1.24 ou mais nova), conferida por SHA-256. Vem do pacote
+# NuGet `Microsoft.ML.OnnxRuntime`: os releases do GitHub (microsoft/onnxruntime) respondem 404
+# desde 2026-11-17; a biblioteca do pacote é idêntica byte a byte à do tgz do release.
 ARG ONNX_RUNTIME_VERSION=1.31.1
-ARG ONNX_RUNTIME_SHA256=c849e36a1ef3e22d4ff217b9d1ce4a3cf5b9467b975610913ae959ad5b16bdc9
+ARG ONNX_RUNTIME_SHA256=6871ccbc97f3d5bdb4095a1dcec33aa78d56f6ed8de5980ef5fa1d9f2e7c679a
 
 FROM rust:${RUST_VERSION}-bookworm AS chef
 WORKDIR /app
@@ -31,12 +33,15 @@ FROM litestream/litestream:${LITESTREAM_VERSION} AS litestream
 FROM chef AS onnxruntime
 ARG ONNX_RUNTIME_VERSION
 ARG ONNX_RUNTIME_SHA256
-RUN curl --fail --silent --show-error --location --output /tmp/onnxruntime.tgz \
-        "https://github.com/microsoft/onnxruntime/releases/download/v${ONNX_RUNTIME_VERSION}/onnxruntime-linux-x64-${ONNX_RUNTIME_VERSION}.tgz" \
-    && echo "${ONNX_RUNTIME_SHA256}  /tmp/onnxruntime.tgz" | sha256sum --check - \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends unzip \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl --fail --silent --show-error --location --output /tmp/onnxruntime.nupkg \
+        "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/${ONNX_RUNTIME_VERSION}/microsoft.ml.onnxruntime.${ONNX_RUNTIME_VERSION}.nupkg" \
+    && echo "${ONNX_RUNTIME_SHA256}  /tmp/onnxruntime.nupkg" | sha256sum --check - \
     && mkdir -p /opt/onnxruntime \
-    && tar -xzf /tmp/onnxruntime.tgz -C /opt/onnxruntime --strip-components=2 \
-        "onnxruntime-linux-x64-${ONNX_RUNTIME_VERSION}/lib/libonnxruntime.so.${ONNX_RUNTIME_VERSION}"
+    && unzip -p /tmp/onnxruntime.nupkg runtimes/linux-x64/native/libonnxruntime.so \
+        > "/opt/onnxruntime/libonnxruntime.so.${ONNX_RUNTIME_VERSION}"
 
 FROM debian:bookworm-slim AS runtime
 ARG ONNX_RUNTIME_VERSION

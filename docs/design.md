@@ -808,8 +808,9 @@ citado nela precisa existir em `engramind help --json` (§15).
 - `runtime`: `debian:bookworm-slim` com `ca-certificates`, `curl`, o binário, o Litestream e o
   entrypoint, e o link `eng -> engramind`. Roda com usuário de sistema sem privilégios, `EXPOSE ${APP_PORT}` e
   `HEALTHCHECK` em `/health/live`.
-- A partir da 0.7.0 (embeddings), o runtime inclui a biblioteca do ONNX Runtime (`onnxruntime-linux-x64`
-  1.31.1, versão e SHA-256 fixos em build args, ~29 MB), com `ORT_DYLIB_PATH` apontando para ela, porque o
+- A partir da 0.7.0 (embeddings), o runtime inclui a biblioteca do ONNX Runtime (linux-x64 1.31.1, tirada
+  do pacote NuGet `Microsoft.ML.OnnxRuntime` desde a 0.13.2, versão e SHA-256 do pacote fixos em build
+  args, ~29 MB), com `ORT_DYLIB_PATH` apontando para ela, porque o
   provedor local de embeddings é o padrão (decisão 0019). O modelo não entra na imagem: é baixado em
   segundo plano (na inicialização ou no primeiro uso) para `/data/models` (o `multilingual-e5-small` do fastembed é fp32, ~470 MB, ~1 GB de RAM).
 - O desenvolvimento acontece fora do Docker (`cargo run` / `cargo nextest run`). O contêiner é sempre o
