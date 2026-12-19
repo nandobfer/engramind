@@ -139,6 +139,9 @@ jobs:
       - name: Validar o Compose
         run: ./scripts/check-compose.sh
 
+      - name: Verificar o deploy sem rede
+        run: node --experimental-strip-types --test scripts/deploy-production.test.mjs
+
   coverage:
     name: Coverage
     # Só na main e em paralelo ao build: recompilar tudo instrumentado no PR anularia os shards (Q-005).
