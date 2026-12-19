@@ -28,6 +28,8 @@
 
 ## CD
 
+- SSH e SCP usam `ConnectTimeout=15` e `ConnectionAttempts=3`: o OpenSSH tenta estabelecer a conexão até três vezes, sem repetir comandos remotos. Em timeout, confira `Cloud` e `Region` em *Set up job*. Use *Re-run failed jobs* se o artefato estiver disponível e a revisão ainda for a pretendida para produção.
+
 - Workflow `.github/workflows/ci-cd.yml`: `Lint`, `Build tests`, `Test (i/4)`, `Compose` em todo PR e push; na `main`, `Coverage`, `Build image` (smoke test) e `Deploy production`.
 - `scripts/deploy-production.ts` (copiado do `opex`) transfere a imagem por SCP, faz `docker load` e `docker compose up -d --no-build --pull never api` com `docker-compose.deploy.yml` (`API_IMAGE`).
 - Environment `production`: Secrets `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `DEPLOY_HOST`, `DEPLOY_SSH_USER`; Variables `DEPLOY_REMOTE_DIR`, `DEPLOY_PROJECT_NAME`, `DEPLOY_HEALTHCHECK_URL` e os opcionais `DEPLOY_SSH_PORT`, `DEPLOY_SERVICE`, `DEPLOY_IMAGE_REPOSITORY`, `DEPLOY_PLATFORM`, `DEPLOY_REQUIRED_NETWORKS`.

@@ -248,11 +248,12 @@ export function defaultSleep(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 }
 
-function sshBaseArgs(config: DeployConfig): string[] {
+// O OpenSSH repete só a abertura da conexão, sem reenviar comandos remotos.
+function sshBaseArgs(config: DeployConfig, portFlag: '-p' | '-P' = '-p'): string[] {
   return [
     '-i',
     config.sshKeyPath,
-    '-p',
+    portFlag,
     String(config.port),
     '-o',
     `UserKnownHostsFile=${config.knownHostsPath}`,
@@ -262,23 +263,8 @@ function sshBaseArgs(config: DeployConfig): string[] {
     'BatchMode=yes',
     '-o',
     'ConnectTimeout=15',
-  ]
-}
-
-function scpBaseArgs(config: DeployConfig): string[] {
-  return [
-    '-i',
-    config.sshKeyPath,
-    '-P',
-    String(config.port),
     '-o',
-    `UserKnownHostsFile=${config.knownHostsPath}`,
-    '-o',
-    'StrictHostKeyChecking=yes',
-    '-o',
-    'BatchMode=yes',
-    '-o',
-    'ConnectTimeout=15',
+    'ConnectionAttempts=3',
   ]
 }
 
@@ -367,7 +353,7 @@ export function runDeploy(config: DeployConfig, deps: DeployDeps): DeployResult 
     step('Transferindo imagem e arquivos de configuração', () => {
       const sources = [config.imageArchive, ...config.composeFiles]
       must(
-        exec('scp', [...scpBaseArgs(config), ...sources, `${target}:${remoteDir}/`]),
+        exec('scp', [...sshBaseArgs(config, '-P'), ...sources, `${target}:${remoteDir}/`]),
         'Transferência SCP',
       )
     })
