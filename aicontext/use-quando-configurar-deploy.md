@@ -29,8 +29,10 @@
 ## CD
 
 - Workflow `.github/workflows/ci-cd.yml`: `Lint`, `Build tests`, `Test (i/4)`, `Compose` em todo PR e push; na `main`, `Coverage`, `Build image` (smoke test) e `Deploy production`.
-- `scripts/deploy-production.ts` (copiado do `opex`) transfere a imagem por SCP, faz `docker load` e `docker compose up -d --no-build --pull never api` com `docker-compose.deploy.yml` (`API_IMAGE`).
-- Environment `production`: Secrets `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `DEPLOY_HOST`, `DEPLOY_SSH_USER`; Variables `DEPLOY_REMOTE_DIR`, `DEPLOY_PROJECT_NAME`, `DEPLOY_HEALTHCHECK_URL` e os opcionais `DEPLOY_SSH_PORT`, `DEPLOY_SERVICE`, `DEPLOY_IMAGE_REPOSITORY`, `DEPLOY_PLATFORM`, `DEPLOY_REQUIRED_NETWORKS`.
+- `scripts/deploy-production.ts` (copiado do `opex`) roda no servidor, sem SSH: confere o checksum, copia os arquivos Compose, faz `docker load` e `docker compose up -d --no-build --pull never api` com `docker-compose.deploy.yml` (`API_IMAGE`).
+- Environment `production`: sem Secrets; Variables `DEPLOY_REMOTE_DIR`, `DEPLOY_PROJECT_NAME`, `DEPLOY_HEALTHCHECK_URL` e os opcionais `DEPLOY_SERVICE`, `DEPLOY_IMAGE_REPOSITORY`, `DEPLOY_PLATFORM`, `DEPLOY_REQUIRED_NETWORKS`.
+- `Deploy production` roda no runner self-hosted do servidor (labels `self-hosted`, `deploy-srv`), um serviço do ambiente gerenciado "GitHub Runner" do Opex, com o Docker do host e `DEPLOY_REMOTE_DIR` montado no mesmo caminho. Com o runner fora do ar, o job espera na fila.
+- O runner tem acesso ao Docker do servidor: só o job `deploy` o usa, só na `main`. O autor de um PR de fork pode editar o workflow, então o repositório exige aprovação para todo colaborador externo (Settings → Actions → General). Não afrouxe essa regra nem aprove PR de fork que mexa em `.github/workflows` sem revisar.
 - O servidor precisa de `DEPLOY_REMOTE_DIR/.env` e das redes externas; o pipeline não os cria.
 - Rollback de imagem só sem migração nova; com migração nova, restaure do Litestream.
 

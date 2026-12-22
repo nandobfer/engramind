@@ -1,19 +1,17 @@
 /**
  * Orquestra o deploy de produção do Engramind.
  *
- * O GitHub Actions constrói a imagem Docker no runner, exporta (`docker save`) e
- * transfere o arquivo por SCP para o servidor de produção. Este script faz a
- * parte remota: confere pré-requisitos, valida o checksum, importa a imagem
- * (`docker load`), recria o serviço com Compose (sem build e sem pull) e valida
- * a disponibilidade.
+ * O GitHub Actions constrói a imagem Docker num runner do GitHub, exporta (`docker save`) e
+ * publica o artefato. Este script roda no runner self-hosted do próprio servidor de produção,
+ * sem SSH: confere pré-requisitos, valida o checksum, importa a imagem (`docker load`),
+ * recria o serviço com Compose (sem build e sem pull) e valida a disponibilidade.
  *
- * Roda com `npx tsx scripts/deploy-production.ts`. Toda a configuração vem de
+ * Roda com `node scripts/deploy-production.ts`. Toda a configuração vem de
  * variáveis de ambiente (ver `aicontext/use-quando-configurar-deploy.md`). As dependências
  * externas (`exec`, `sleep`, `exists`) são injetáveis para permitir testes sem
  * rede nem Docker real.
  *
- * Segurança: nenhuma credencial entra no código. A chave SSH é lida de um
- * arquivo temporário criado pelo workflow; o `known_hosts` é fixo e conferido.
+ * Segurança: o deploy não usa credencial; o acesso ao servidor é o Docker do próprio runner.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -45,11 +43,6 @@ export type Exec = (file: string, args: string[], options?: ExecOptions) => Exec
 
 /** Configuração completa do deploy, já validada. */
 export interface DeployConfig {
-  host: string
-  user: string
-  port: number
-  sshKeyPath: string
-  knownHostsPath: string
   remoteDir: string
   projectName: string
   service: string
@@ -84,8 +77,6 @@ export interface DeployResult {
 }
 
 const PATTERNS = {
-  host: /^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/,
-  user: /^[A-Za-z0-9._-]+$/,
   remoteDir: /^(?:\/[A-Za-z0-9._-]+)+$/,
   projectName: /^[a-z0-9][a-z0-9_-]*$/,
   service: /^[A-Za-z0-9._-]+$/,
@@ -116,7 +107,7 @@ export function imageRef(config: Pick<DeployConfig, 'imageRepository' | 'imageTa
   return `${config.imageRepository}:${config.imageTag}`
 }
 
-/** Escapa um valor para uso seguro como argumento do shell remoto. */
+/** Escapa um valor para uso seguro como argumento do shell. */
 export function shellQuote(value: string): string {
   return `'${value.replace(/'/g, "'\\''")}'`
 }
@@ -165,7 +156,7 @@ function readList(env: NodeJS.ProcessEnv, name: string, fallback: string[]): str
 
 /**
  * Lê e valida a configuração a partir do ambiente. Lança `DeployError` na
- * primeira inconsistência, antes de qualquer comando remoto.
+ * primeira inconsistência, antes de qualquer comando.
  */
 export function readConfig(env: NodeJS.ProcessEnv = process.env): DeployConfig {
   const platform = env.DEPLOY_PLATFORM?.trim() || 'linux/amd64'
@@ -175,11 +166,6 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): DeployConfig {
     PATTERNS.architecture,
     'DEPLOY_ARCHITECTURE',
   )
-
-  const port = readInteger(env, 'DEPLOY_SSH_PORT', 22)
-  if (port > 65535) {
-    throw new DeployError(`Valor inválido para DEPLOY_SSH_PORT: ${port}`)
-  }
 
   const imageArchive = requireEnv(env, 'DEPLOY_IMAGE_ARCHIVE')
   requireMatch(basename(imageArchive), PATTERNS.filename, 'DEPLOY_IMAGE_ARCHIVE (nome do arquivo)')
@@ -192,11 +178,6 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): DeployConfig {
   const requiredNetworks = readList(env, 'DEPLOY_REQUIRED_NETWORKS', ['engramind-network', 'minio-network'])
 
   return {
-    host: requireMatch(requireEnv(env, 'DEPLOY_HOST'), PATTERNS.host, 'DEPLOY_HOST'),
-    user: requireMatch(requireEnv(env, 'DEPLOY_SSH_USER'), PATTERNS.user, 'DEPLOY_SSH_USER'),
-    port,
-    sshKeyPath: requireEnv(env, 'DEPLOY_SSH_KEY'),
-    knownHostsPath: requireEnv(env, 'DEPLOY_KNOWN_HOSTS'),
     remoteDir: requireMatch(requireEnv(env, 'DEPLOY_REMOTE_DIR'), PATTERNS.remoteDir, 'DEPLOY_REMOTE_DIR'),
     projectName: requireMatch(requireEnv(env, 'DEPLOY_PROJECT_NAME'), PATTERNS.projectName, 'DEPLOY_PROJECT_NAME'),
     service: requireMatch(env.DEPLOY_SERVICE?.trim() || 'api', PATTERNS.service, 'DEPLOY_SERVICE'),
@@ -248,43 +229,9 @@ export function defaultSleep(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 }
 
-function sshBaseArgs(config: DeployConfig): string[] {
-  return [
-    '-i',
-    config.sshKeyPath,
-    '-p',
-    String(config.port),
-    '-o',
-    `UserKnownHostsFile=${config.knownHostsPath}`,
-    '-o',
-    'StrictHostKeyChecking=yes',
-    '-o',
-    'BatchMode=yes',
-    '-o',
-    'ConnectTimeout=15',
-  ]
-}
-
-function scpBaseArgs(config: DeployConfig): string[] {
-  return [
-    '-i',
-    config.sshKeyPath,
-    '-P',
-    String(config.port),
-    '-o',
-    `UserKnownHostsFile=${config.knownHostsPath}`,
-    '-o',
-    'StrictHostKeyChecking=yes',
-    '-o',
-    'BatchMode=yes',
-    '-o',
-    'ConnectTimeout=15',
-  ]
-}
-
 /** Confere que os arquivos locais exigidos existem antes de tocar no servidor. */
 export function assertLocalPrerequisites(config: DeployConfig, exists: (path: string) => boolean): void {
-  const files = [config.sshKeyPath, config.knownHostsPath, config.imageArchive, ...config.composeFiles]
+  const files = [config.imageArchive, ...config.composeFiles]
   const missing = files.filter((file) => !exists(file))
   if (missing.length > 0) {
     throw new DeployError(`Arquivos locais ausentes: ${missing.join(', ')}`)
@@ -302,15 +249,13 @@ export function runDeploy(config: DeployConfig, deps: DeployDeps): DeployResult 
 
   assertLocalPrerequisites(config, exists)
 
-  const target = `${config.user}@${config.host}`
   const image = imageRef(config)
-  const archiveName = basename(config.imageArchive)
   const remoteDir = config.remoteDir.replace(/\/+$/, '')
   const remoteFile = (name: string): string => `${remoteDir}/${name}`
   const steps: string[] = []
   let previousImage: string | undefined
 
-  const ssh = (remoteCommand: string): ExecResult => exec('ssh', [...sshBaseArgs(config), target, remoteCommand])
+  const run = (command: string): ExecResult => exec('bash', ['-c', command])
 
   const must = (result: ExecResult, label: string): ExecResult => {
     if (result.status !== 0) {
@@ -347,11 +292,11 @@ export function runDeploy(config: DeployConfig, deps: DeployDeps): DeployResult 
             `docker network inspect ${shellQuote(network)} >/dev/null 2>&1 || { echo "rede ${network} ausente"; exit 1; }`,
         ),
       ]
-      must(ssh(`set -e\n${checks.join('\n')}`), 'Pré-verificações no servidor')
+      must(run(`set -e\n${checks.join('\n')}`), 'Pré-verificações no servidor')
     })
 
     step('Verificando a arquitetura do servidor', () => {
-      const result = must(ssh('docker info --format "{{.Architecture}}"'), 'Verificação de arquitetura')
+      const result = must(run('docker info --format "{{.Architecture}}"'), 'Verificação de arquitetura')
       const remoteArchitecture = result.stdout.trim()
       if (remoteArchitecture !== config.expectedArchitecture) {
         throw new DeployError(
@@ -361,43 +306,35 @@ export function runDeploy(config: DeployConfig, deps: DeployDeps): DeployResult 
     })
 
     step('Preparando o diretório de release', () => {
-      must(ssh(`mkdir -p ${shellQuote(remoteDir)}`), 'Criação do diretório de release')
-    })
-
-    step('Transferindo imagem e arquivos de configuração', () => {
-      const sources = [config.imageArchive, ...config.composeFiles]
-      must(
-        exec('scp', [...scpBaseArgs(config), ...sources, `${target}:${remoteDir}/`]),
-        'Transferência SCP',
-      )
+      must(run(`mkdir -p ${shellQuote(remoteDir)}`), 'Criação do diretório de release')
     })
 
     step('Conferindo o checksum da imagem', () => {
       const command =
-        `cd ${shellQuote(remoteDir)} && ` +
-        `printf '%s  %s\\n' ${shellQuote(config.imageSha256)} ${shellQuote(archiveName)} | sha256sum -c -`
-      must(ssh(command), 'Conferência de checksum')
+        `printf '%s  %s\\n' ${shellQuote(config.imageSha256)} ${shellQuote(config.imageArchive)} | sha256sum -c -`
+      must(run(command), 'Conferência de checksum')
+    })
+
+    step('Copiando os arquivos de configuração', () => {
+      must(exec('cp', ['--', ...config.composeFiles, `${remoteDir}/`]), 'Cópia dos arquivos de Compose')
     })
 
     step('Importando a imagem (docker load)', () => {
-      must(ssh(`docker load --input ${shellQuote(remoteFile(archiveName))}`), 'docker load')
+      must(run(`docker load --input ${shellQuote(config.imageArchive)}`), 'docker load')
     })
 
     step('Confirmando a imagem importada', () => {
-      const result = must(ssh(`docker image inspect ${shellQuote(image)} --format '{{.Id}}'`), 'docker image inspect')
+      const result = must(run(`docker image inspect ${shellQuote(image)} --format '{{.Id}}'`), 'docker image inspect')
       if (!result.stdout.trim()) {
         throw new DeployError(`Imagem ${image} não foi encontrada após o load`)
       }
     })
 
     // Guarda a imagem em execução para orientar um rollback em caso de falha.
-    const previousPs = exec('ssh', [...sshBaseArgs(config), target, composeCommand(`ps -q ${shellQuote(config.service)}`)])
+    const previousPs = run(composeCommand(`ps -q ${shellQuote(config.service)}`))
     const previousId = previousPs.stdout.trim().split('\n').filter(Boolean)[0]
     if (previousPs.status === 0 && previousId) {
-      const previousInspect = exec(
-        'ssh',
-        [...sshBaseArgs(config), target, `docker inspect --format '{{.Config.Image}}' ${shellQuote(previousId)}`],
-      )
+      const previousInspect = run(`docker inspect --format '{{.Config.Image}}' ${shellQuote(previousId)}`)
       if (previousInspect.status === 0 && previousInspect.stdout.trim()) {
         previousImage = previousInspect.stdout.trim()
         log(`Imagem em execução antes do deploy: ${previousImage}`)
@@ -406,19 +343,19 @@ export function runDeploy(config: DeployConfig, deps: DeployDeps): DeployResult 
 
     step('Atualizando o serviço', () => {
       must(
-        ssh(composeCommand(`up -d --no-build --pull never ${shellQuote(config.service)}`)),
+        run(composeCommand(`up -d --no-build --pull never ${shellQuote(config.service)}`)),
         'docker compose up',
       )
     })
 
     step('Confirmando a imagem do container', () => {
-      const ps = must(ssh(composeCommand(`ps -q ${shellQuote(config.service)}`)), 'docker compose ps')
+      const ps = must(run(composeCommand(`ps -q ${shellQuote(config.service)}`)), 'docker compose ps')
       const containerId = ps.stdout.trim().split('\n').filter(Boolean)[0]
       if (!containerId) {
         throw new DeployError('Container do serviço não encontrado após a atualização')
       }
       const inspect = must(
-        ssh(`docker inspect --format '{{.Config.Image}}' ${shellQuote(containerId)}`),
+        run(`docker inspect --format '{{.Config.Image}}' ${shellQuote(containerId)}`),
         'docker inspect do container',
       )
       const runningImage = inspect.stdout.trim()
@@ -429,7 +366,7 @@ export function runDeploy(config: DeployConfig, deps: DeployDeps): DeployResult 
 
     step('Verificando a disponibilidade (healthcheck)', () => {
       for (let attempt = 1; attempt <= config.healthcheckRetries; attempt += 1) {
-        const result = ssh(
+        const result = run(
           `curl -fsS -o /dev/null --max-time ${config.healthcheckTimeoutSeconds} ${shellQuote(config.healthcheckUrl)}`,
         )
         if (result.status === 0) {
@@ -446,10 +383,10 @@ export function runDeploy(config: DeployConfig, deps: DeployDeps): DeployResult 
     })
 
     if (config.cleanupArchive) {
-      step('Removendo temporários remotos', () => {
-        const result = ssh(`rm -f ${shellQuote(remoteFile(archiveName))}`)
+      step('Removendo o arquivo da imagem', () => {
+        const result = run(`rm -f ${shellQuote(config.imageArchive)}`)
         if (result.status !== 0) {
-          log('  aviso: não foi possível remover o arquivo da imagem no servidor')
+          log('  aviso: não foi possível remover o arquivo da imagem')
         }
       })
     }

@@ -2,6 +2,8 @@
 
 **Data**: 2026-10-30 · **Etapa**: 001 (0.1.0) · **Status**: aceita
 
+> **Atualização (2026-12-22)**: o SSH/SCP descrito abaixo foi substituído pelo runner self-hosted do servidor, porque a conexão de alguns runners do GitHub ao servidor expirava. O artefato, o checksum e o Compose continuam iguais. Ver `aicontext/use-quando-configurar-deploy.md`, "CD".
+
 ## Decisão
 
 - Na `main`, depois de `Lint`, `Test (i/4)` e `Compose`: a imagem é construída no runner (Buildx, cache `gha` da camada `cargo-chef`), passa por um smoke test (`/health/ready` e `eng doctor` com segredos efêmeros), é exportada com `docker save | gzip -9`, ganha `sha256sum` e vira artefato por 3 dias.

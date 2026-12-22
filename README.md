@@ -277,7 +277,7 @@ Em `development`, o banco e os modelos ficam em `./data/` e o `MCP_ALLOWED_HOSTS
 
 Os testes de integração ficam num único binário, [`tests/it/`](tests/it/), e usam SQLite temporário e provedores falsos e determinísticos (LLM roteirizado, embeddings por hash e servidor de webhook de teste); nunca dependem de rede.
 
-O CI ([`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml)) roda lint, Compose, a suíte em shards e a cobertura em todo pull request e push na `main`. Na `main`, o CD constrói a imagem no runner, transfere por SCP e recria o serviço com [`docker-compose.deploy.yml`](docker-compose.deploy.yml), sem build no servidor.
+O CI ([`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml)) roda lint, Compose, a suíte em shards e a cobertura em todo pull request e push na `main`. Na `main`, o CD constrói a imagem no GitHub e, pelo runner self-hosted do servidor, recria o serviço com [`docker-compose.deploy.yml`](docker-compose.deploy.yml), sem build no servidor.
 
 As regras para quem desenvolve (humano ou agente) estão em [`AGENTS.md`](AGENTS.md) e [`aicontext/`](aicontext/README.md); as decisões arquiteturais, em [`docs/decisions/`](docs/decisions/).
 
