@@ -1069,6 +1069,16 @@ async fn serve() -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(settings.address())
         .await
         .context("falha ao abrir porta HTTP")?;
+    let metrics = if settings.private_metrics {
+        Some(
+            crate::metrics::start_private(core.clone())
+                .await
+                .context("falha ao abrir porta privada do Prometheus")?,
+        )
+    } else {
+        None
+    };
+    let umami = settings.umami.map(crate::umami::start);
     tracing::info!(
         event = "application.started",
         version = env!("CARGO_PKG_VERSION"),
@@ -1083,6 +1093,9 @@ async fn serve() -> anyhow::Result<()> {
         .await
         .context("servidor HTTP falhou")?;
     background.abort();
+    for task in [metrics, umami].into_iter().flatten() {
+        task.abort();
+    }
     for worker in workers {
         worker.abort();
     }

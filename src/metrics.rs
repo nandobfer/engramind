@@ -1,19 +1,34 @@
 //! Métricas Prometheus (desenho §20, decisão 0022), portadas do sap-middleman: recorder
-//! instalado uma vez e exposição em `GET /metrics`, aqui protegida por token `admin`·`read`.
+//! instalado uma vez e exposição em `GET /metrics` (admin na API; socket no listener privado).
 //! Os rótulos são sempre fechados (rota parametrizada, operação do catálogo, provedor,
 //! finalidade, tipo); nunca slug, id, URL ou texto.
 
-use std::sync::{Arc, OnceLock};
+use std::{
+    net::{Ipv4Addr, SocketAddr},
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
-use axum::{extract::State, http::header};
+use axum::{
+    Router,
+    extract::{ConnectInfo, Request, State},
+    http::{StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::get,
+};
 use metrics_exporter_prometheus::{PrometheusBuilder, PrometheusHandle};
 use thiserror::Error;
 
 use crate::{
     AppState,
     auth::Auth,
-    core::status::MetricsSnapshot,
+    core::{Core, status::MetricsSnapshot},
     error::{ApiError, ErrorResponse},
+    store::AppStore,
 };
 
 static METRICS_HANDLE: OnceLock<Result<PrometheusHandle, String>> = OnceLock::new();
@@ -39,19 +54,46 @@ pub fn init() -> Result<PrometheusHandle, MetricsError> {
 /// Operação do catálogo atendida pela requisição, preenchida pelo REST (rota) ou pela
 /// ferramenta MCP; o middleware de log usa como rótulo das métricas HTTP.
 #[derive(Clone, Default)]
-pub struct OperationSlot(Arc<OnceLock<&'static str>>);
+pub struct OperationSlot {
+    name: Arc<OnceLock<&'static str>>,
+    mcp_error: Arc<AtomicBool>,
+}
 
 impl OperationSlot {
     pub fn set(&self, operation: &'static str) {
-        let _ = self.0.set(operation);
+        let _ = self.name.set(operation);
     }
 
     pub fn get(&self) -> Option<&'static str> {
-        self.0.get().copied()
+        self.name.get().copied()
+    }
+
+    pub(crate) fn mark_mcp_error(&self) {
+        self.mcp_error.store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn completed(&self, status: u16, seconds: f64) {
+        let Some(operation) = self.get() else { return };
+        let failed = status >= 400 || self.mcp_error.load(Ordering::Relaxed);
+        metrics::counter!("engramind_operations_total", "operation" => operation).increment(1);
+        metrics::histogram!("engramind_operation_duration_seconds", "operation" => operation)
+            .record(seconds);
+        metrics::counter!("engramind_operation_failures_total", "operation" => operation)
+            .increment(u64::from(failed));
+        if !failed && status != 304 {
+            crate::umami::operation(operation);
+        }
     }
 }
 
 pub fn record_http(method: &str, route: &str, operation: &str, status: u16, seconds: f64) {
+    // Métodos de extensão são texto livre enviado pelo cliente.
+    let method = match method {
+        "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS" | "CONNECT" | "TRACE" => {
+            method
+        }
+        _ => "OTHER",
+    };
     metrics::counter!(
         "http_requests_total",
         "method" => method.to_owned(),
@@ -165,6 +207,42 @@ fn set_gauges(snapshot: &MetricsSnapshot) {
     }
 }
 
+async fn prometheus_only(
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if peer.ip().to_canonical() != Ipv4Addr::new(192, 168, 176, 10) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    next.run(request).await
+}
+
+pub(crate) async fn start_private(
+    core: Core<AppStore>,
+) -> std::io::Result<tokio::task::JoinHandle<()>> {
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, 9464)).await?;
+    let router = Router::new()
+        .route("/metrics", get(private_render))
+        .layer(middleware::from_fn(prometheus_only))
+        .with_state(core);
+    Ok(tokio::spawn(async move {
+        let service = router.into_make_service_with_connect_info::<SocketAddr>();
+        if let Err(error) = axum::serve(listener, service).await {
+            tracing::error!(event = "metrics.stopped", %error, "servidor de metricas encerrado");
+        }
+    }))
+}
+
+type Exposition = ([(header::HeaderName, &'static str); 1], String);
+
+async fn private_render(State(core): State<Core<AppStore>>) -> Result<Exposition, ApiError> {
+    let snapshot = tokio::time::timeout(Duration::from_secs(5), core.collect_metrics())
+        .await
+        .map_err(|_| ApiError::new("REQUEST_TIMEOUT", "Tempo esgotado ao ler metricas"))?;
+    exposition(&snapshot)
+}
+
 #[utoipa::path(
     get,
     path = "/metrics",
@@ -185,10 +263,14 @@ fn set_gauges(snapshot: &MetricsSnapshot) {
 pub async fn render(
     State(state): State<AppState>,
     Auth(principal): Auth,
-) -> Result<([(header::HeaderName, &'static str); 1], String), ApiError> {
+) -> Result<Exposition, ApiError> {
     let snapshot = state.core.metrics_snapshot(&principal).await?;
+    exposition(&snapshot)
+}
+
+fn exposition(snapshot: &MetricsSnapshot) -> Result<Exposition, ApiError> {
     let handle = init().map_err(|_| ApiError::internal())?;
-    set_gauges(&snapshot);
+    set_gauges(snapshot);
     Ok((
         [(
             header::CONTENT_TYPE,
@@ -196,4 +278,38 @@ pub async fn render(
         )],
         handle.render(),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn private_scrape_uses_only_the_socket_and_normalizes_mapped_addresses() {
+        let app = Router::new()
+            .route("/metrics", get(|| async { StatusCode::OK }))
+            .layer(middleware::from_fn(prometheus_only));
+        for (peer, expected) in [
+            ("192.168.176.10:54321", StatusCode::OK),
+            ("[::ffff:192.168.176.10]:1234", StatusCode::OK),
+            ("192.168.176.11:1234", StatusCode::FORBIDDEN),
+            ("[::ffff:192.168.176.11]:1234", StatusCode::FORBIDDEN),
+            ("[::1]:1234", StatusCode::FORBIDDEN),
+            ("127.0.0.1:1234", StatusCode::FORBIDDEN),
+        ] {
+            let request = Request::get("/metrics")
+                .extension(ConnectInfo(peer.parse::<SocketAddr>().unwrap()))
+                .header("forwarded", "for=192.168.176.10")
+                .header("x-forwarded-for", "192.168.176.10")
+                .header("x-real-ip", "192.168.176.10")
+                .body(axum::body::Body::empty())
+                .unwrap();
+            assert_eq!(
+                app.clone().oneshot(request).await.unwrap().status(),
+                expected,
+                "{peer}"
+            );
+        }
+    }
 }

@@ -284,6 +284,6 @@ jobs:
           DEPLOY_IMAGE_TAG: ${{ github.sha }}
           DEPLOY_IMAGE_ARCHIVE: ${{ github.workspace }}/engramind-image.tar.gz
           DEPLOY_PLATFORM: ${{ vars.DEPLOY_PLATFORM || 'linux/amd64' }}
-          DEPLOY_REQUIRED_NETWORKS: ${{ vars.DEPLOY_REQUIRED_NETWORKS || 'engramind-network,minio-network' }}
+          DEPLOY_REQUIRED_NETWORKS: ${{ vars.DEPLOY_REQUIRED_NETWORKS || 'engramind-network,minio-network,prometheus-network' }}
           DEPLOY_HEALTHCHECK_URL: ${{ vars.DEPLOY_HEALTHCHECK_URL }}
         run: node scripts/deploy-production.ts

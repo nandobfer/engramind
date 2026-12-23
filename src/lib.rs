@@ -14,6 +14,7 @@ pub mod openapi;
 pub mod providers;
 pub mod rest;
 pub mod store;
+mod umami;
 
 pub use app::{AppState, HttpSettings, build_app};
 pub use config::Settings;

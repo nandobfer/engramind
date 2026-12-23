@@ -112,8 +112,27 @@ pub struct ModelsSettings {
 }
 
 #[derive(Clone, Debug)]
+pub struct UmamiSettings {
+    pub endpoint: String,
+    pub website_id: String,
+    pub hostname: String,
+}
+
+impl UmamiSettings {
+    fn from_lookup(lookup: &impl Lookup) -> Option<Self> {
+        Some(Self {
+            endpoint: optional(lookup, "UMAMI_ENDPOINT")?,
+            website_id: optional(lookup, "UMAMI_WEBSITE_ID")?,
+            hostname: optional(lookup, "UMAMI_HOSTNAME")?,
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct Settings {
     pub environment: Environment,
+    pub private_metrics: bool,
+    pub umami: Option<UmamiSettings>,
     pub host: IpAddr,
     pub port: u16,
     pub database: DatabaseSettings,
@@ -245,8 +264,15 @@ impl Settings {
             });
         }
 
+        let production = environment == Environment::Production;
         Ok(Self {
             environment,
+            private_metrics: production && parse_bool(lookup, "PROMETHEUS_PRIVATE_ENABLED", false)?,
+            umami: if production {
+                UmamiSettings::from_lookup(lookup)
+            } else {
+                None
+            },
             host,
             port,
             database,
@@ -397,6 +423,29 @@ mod tests {
         assert_eq!(settings.max_body_bytes, 1_048_576);
         assert_eq!(settings.mcp_allowed_hosts, AllowedHosts::default());
         assert_eq!(settings.secrets_key.expose()[31], 31);
+    }
+
+    #[test]
+    fn telemetry_requires_production_and_explicit_settings() {
+        let defaults = with(&[
+            ("APP_ENV", "production"),
+            ("MCP_ALLOWED_HOSTS", "localhost"),
+        ])
+        .unwrap();
+        assert!(!defaults.private_metrics && defaults.umami.is_none());
+        for environment in ["test", "development", "staging", "production"] {
+            let settings = with(&[
+                ("APP_ENV", environment),
+                ("MCP_ALLOWED_HOSTS", "localhost"),
+                ("PROMETHEUS_PRIVATE_ENABLED", "true"),
+                ("UMAMI_ENDPOINT", "https://example.org/api/send"),
+                ("UMAMI_WEBSITE_ID", "site"),
+                ("UMAMI_HOSTNAME", "example.org"),
+            ])
+            .unwrap();
+            assert_eq!(settings.umami.is_some(), environment == "production");
+            assert_eq!(settings.private_metrics, environment == "production");
+        }
     }
 
     #[test]

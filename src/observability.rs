@@ -140,14 +140,16 @@ pub async fn log_request(mut request: Request, next: Next) -> Response {
     );
     let started = Instant::now();
     let response = next.run(request).instrument(span.clone()).await;
-    let latency_ms = started.elapsed().as_millis() as u64;
+    let elapsed = started.elapsed();
+    let latency_ms = elapsed.as_millis() as u64;
     let status = response.status().as_u16();
+    slot.completed(status, elapsed.as_secs_f64());
     metrics::record_http(
         method.as_str(),
         &route,
         slot.get().unwrap_or(""),
         status,
-        started.elapsed().as_secs_f64(),
+        elapsed.as_secs_f64(),
     );
 
     // `get_context` com `304` é o poll de cada turno (005 FR-010).

@@ -964,9 +964,9 @@ TZ=America/Sao_Paulo
 
 - Logs `tracing` estruturados, com `request_id`, `app`, `agent`, operação e duração. Nunca o texto
   das memórias em nível `info`.
-- Métricas Prometheus em `/metrics`, sempre protegido por token `admin`·read (008 Q-002; nomes no
-  guia `operacao`, decisão 0022):
-  - latência por operação;
+- Métricas Prometheus em `/metrics`, protegido por token `admin`·read na API (008 Q-002). O listener
+  interno opcional em produção exige o IP do coletor no socket (guia `operacao`, decisões 0022 e 0036):
+  - volume, falhas e latência por operação, leituras com consumo e memórias consumidas;
   - taxa de `304` do contexto;
   - tamanho da fila de jobs e falhas por tipo;
   - chamadas e custo do Redator;
@@ -974,6 +974,7 @@ TZ=America/Sao_Paulo
   - idade da réplica do Litestream;
   - ações do consolidador por tarefa (`engramind_consolidation_actions_total`, 009).
 - `get_status` resume tudo isso para a tela do gestor, inclusive o bloco `consolidation`.
+- Umami opcional em produção recebe somente contagens agregadas de uso por janela ativa (decisão 0036).
 
 ---
 

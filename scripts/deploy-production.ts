@@ -175,7 +175,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): DeployConfig {
     throw new DeployError('DEPLOY_COMPOSE_FILES não pode ser vazio')
   }
 
-  const requiredNetworks = readList(env, 'DEPLOY_REQUIRED_NETWORKS', ['engramind-network', 'minio-network'])
+  const requiredNetworks = readList(env, 'DEPLOY_REQUIRED_NETWORKS', ['engramind-network', 'minio-network', 'prometheus-network'])
 
   return {
     remoteDir: requireMatch(requireEnv(env, 'DEPLOY_REMOTE_DIR'), PATTERNS.remoteDir, 'DEPLOY_REMOTE_DIR'),

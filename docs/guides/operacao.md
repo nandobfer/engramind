@@ -35,7 +35,7 @@ engramind usage --group-by agent --since 2026-10-01T00:00:00Z --json
 
 ## Métricas
 
-`GET /metrics` expõe o formato de texto do Prometheus e exige um token `admin` com `read` (sem token, `401`; token `agent`, `403 SCOPE_REQUIRED`). No Prometheus:
+Na porta da API, `GET /metrics` expõe o formato de texto do Prometheus e exige um token `admin` com `read` (sem token, `401`; token `agent`, `403 SCOPE_REQUIRED`). Exemplo para essa porta:
 
 ```yaml
 scrape_configs:
@@ -47,10 +47,17 @@ scrape_configs:
       - targets: ["engramind-api:8000"]
 ```
 
+No deploy de produção, o Prometheus usa `http://engramind-api:9464/metrics` na rede externa `prometheus-network`, sem Bearer. Esse listener aceita somente o IP do coletor pelo socket TCP, ignora cabeçalhos de proxy e não tem porta publicada. O arquivo de alvos é administrado separadamente.
+
 | Métrica | Tipo | Rótulos |
 |---|---|---|
 | `http_requests_total` | counter | `method`, `route`, `status`, `operation` |
 | `http_request_duration_seconds` | histogram | `method`, `route`, `operation` |
+| `engramind_operations_total` | counter | `operation` |
+| `engramind_operation_duration_seconds` | distribuição (segundos) | `operation` |
+| `engramind_operation_failures_total` | counter | `operation` |
+| `engramind_consumptions_total` | counter | `operation` |
+| `engramind_memories_consumed_total` | counter | `operation` |
 | `service_ready` | gauge | — |
 | `engramind_build_info` | gauge | `version` |
 | `engramind_jobs` | gauge | `kind`, `state` |
@@ -68,6 +75,10 @@ scrape_configs:
 | `engramind_consolidation_actions_total` | counter | `task`, `action` |
 
 `operation` é o nome da operação do catálogo, inclusive em cada ferramenta MCP (todas passam pela rota `/mcp`); fica vazio nas rotas técnicas. Os rótulos nunca têm slugs, ids, URLs nem textos. A taxa de `304` do contexto sai de `http_requests_total{operation="get_context",status="304"}` sobre o total de `get_context`; as falhas de autenticação, de `engramind_auth_failures_total` (`missing`, `invalid`, `inactive`). O custo do LLM é contado em micro-dólares (`/ 1e6` para dólares). As métricas são do processo: reiniciar zera os contadores.
+
+As operações incluem `search_memories` mesmo sem resultados, requisições REST (inclusive CLI), ferramentas MCP e a leitura do resource de contexto. Falha inclui HTTP 4xx/5xx e erro de ferramenta MCP mesmo sob HTTP 200. Consumo conta uma leitura com pelo menos uma memória em `memory_ids` e o total de memórias dessas leituras, independentemente dos webhooks. Não inclui `304`, títulos isolados ou `get_memory` de gestor.
+
+No deploy, o Umami recebe no máximo um evento `api_usage` por minuto ativo. Os campos numéricos somam buscas, contextos, dicas, leituras individuais e criações bem-sucedidas (exceto `304`), leituras com consumo e memórias consumidas. O evento representa uma janela de uso. Não há identificação de visitantes, texto da consulta ou dados de canal. A entrega é aproximada: uma falha descarta a janela.
 
 ## Retenção
 

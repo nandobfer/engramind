@@ -1836,6 +1836,17 @@ impl ServerHandler for EngramindServer {
             Err(error) => Err(error),
         };
         completed("resources/read", &result, started);
+        if request.uri == resources::CONTEXT_URI
+            && let Some(slot) = context
+                .extensions
+                .get::<axum::http::request::Parts>()
+                .and_then(|parts| parts.extensions.get::<OperationSlot>())
+        {
+            slot.set("get_context");
+            if result.is_err() {
+                slot.mark_mcp_error();
+            }
+        }
         result
             .map(ReadResourceResponse::from)
             .map_err(|error| resources::resource_error(&error))
@@ -1874,13 +1885,12 @@ impl ServerHandler for EngramindServer {
         // Só nomes do catálogo vão para o log; os argumentos nunca.
         let operation = operations::find(&request.name);
         let tool = operation.map_or("unknown", |operation| operation.name);
-        if let (Some(operation), Some(slot)) = (
-            operation,
-            context
-                .extensions
-                .get::<axum::http::request::Parts>()
-                .and_then(|parts| parts.extensions.get::<OperationSlot>()),
-        ) {
+        let slot = context
+            .extensions
+            .get::<axum::http::request::Parts>()
+            .and_then(|parts| parts.extensions.get::<OperationSlot>())
+            .cloned();
+        if let (Some(operation), Some(slot)) = (operation, &slot) {
             slot.set(operation.name);
         }
         let principal = principal(&context)?;
@@ -1906,6 +1916,11 @@ impl ServerHandler for EngramindServer {
             Err(error) if error.code == rmcp::model::ErrorCode::INVALID_PARAMS => "invalid_params",
             Err(_) => "error",
         };
+        if outcome != "success"
+            && let Some(slot) = slot
+        {
+            slot.mark_mcp_error();
+        }
         let duration_ms = started.elapsed().as_millis() as u64;
         if outcome == "error" {
             tracing::warn!(

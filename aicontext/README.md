@@ -24,6 +24,7 @@ Existe de fato:
 - REST em `/v1` com `#[utoipa::path]` em toda rota e o snapshot `docs/openapi.json`; MCP em `POST /mcp` com uma ferramenta por operação, filtrada pelo token; guias em `docs/guides/` compilados no binário;
 - `Store` SQLite com as migrações `0001_init.sql`, `0002_identities.sql`, `0003_channels.sql`, `0004_memories.sql`, `0005_usage.sql`, `0006_redator.sql`, `0007_vectors.sql`, `0008_integration.sql`, `0009_consolidation.sql`, `0010_app_tokens.sql`, `0011_memory_fields.sql` e `0012_channel_lifecycle.sql`;
 - imagem Docker com Litestream e a biblioteca do ONNX Runtime, compose de um serviço, `scripts/check-compose.sh`, `scripts/test.sh`;
+- telemetria do deploy (decisão 0036): `src/metrics.rs` compartilha a exposição entre a API autenticada e o listener privado; `src/umami.rs` agrega contagens em memória;
 - testes com `cargo-nextest` (unitários e o binário `tests/it/`, com a matriz tipo × escopo × operação nas três vias, o cenário de canais do §19, as invariantes das memórias e os testes de contrato do §15, inclusive a skill) e CI/CD em `.github/workflows/ci-cd.yml`.
 
 Ainda não existe: a escala (índice `vec0` particionado por canal e o `Store` Postgres + pgvector). O `similar` da escrita continua textual (decisão 0021); o da leitura (`get_memory`) é vetorial (decisão 0031).
