@@ -5,7 +5,7 @@ use std::{
     time::Duration,
 };
 
-use reqwest::{Client, redirect::Policy};
+use reqwest::{Client, header::USER_AGENT, redirect::Policy};
 use serde::Serialize;
 use serde_json::json;
 
@@ -58,7 +58,6 @@ pub(crate) fn start(settings: UmamiSettings) -> tokio::task::JoinHandle<()> {
             .retry(reqwest::retry::never())
             .connect_timeout(Duration::from_secs(1))
             .timeout(Duration::from_secs(2))
-            .user_agent("Engramind/1.0")
             .build()
         else {
             return;
@@ -80,6 +79,14 @@ async fn flush(client: &Client, settings: &UmamiSettings, usage: &Mutex<Usage>) 
     }
     let _ = client
         .post(&settings.endpoint)
+        .header(
+            USER_AGENT,
+            concat!(
+                "Engramind/",
+                env!("CARGO_PKG_VERSION"),
+                " (aggregate metrics)"
+            ),
+        )
         .json(&json!({
             "type": "event",
             "payload": {
@@ -98,7 +105,11 @@ async fn flush(client: &Client, settings: &UmamiSettings, usage: &Mutex<Usage>) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{Json, Router, http::StatusCode, routing::post};
+    use axum::{
+        Json, Router,
+        http::{HeaderMap, StatusCode},
+        routing::post,
+    };
     use serde_json::Value;
 
     #[tokio::test]
@@ -112,10 +123,12 @@ mod tests {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let app = Router::new().route(
             "/api/send",
-            post(move |Json(body): Json<Value>| async move {
-                tx.send(body).unwrap();
-                StatusCode::SERVICE_UNAVAILABLE
-            }),
+            post(
+                move |headers: HeaderMap, Json(body): Json<Value>| async move {
+                    tx.send((headers, body)).unwrap();
+                    StatusCode::SERVICE_UNAVAILABLE
+                },
+            ),
         );
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let mut data = Usage {
@@ -136,8 +149,16 @@ mod tests {
             .unwrap();
         flush(&client, &settings, &usage).await;
         flush(&client, &settings, &usage).await;
+        let (headers, body) = rx.try_recv().unwrap();
         assert_eq!(
-            rx.try_recv().unwrap(),
+            headers[USER_AGENT],
+            format!(
+                "Engramind/{} (aggregate metrics)",
+                env!("CARGO_PKG_VERSION")
+            )
+        );
+        assert_eq!(
+            body,
             json!({
                 "type": "event", "payload": {
                     "name": "api_usage", "website": "site", "hostname": "example.org",

@@ -78,7 +78,7 @@ No deploy de produção, o Prometheus usa `http://engramind-api:9464/metrics` na
 
 As operações incluem `search_memories` mesmo sem resultados, requisições REST (inclusive CLI), ferramentas MCP e a leitura do resource de contexto. Falha inclui HTTP 4xx/5xx e erro de ferramenta MCP mesmo sob HTTP 200. Consumo conta uma leitura com pelo menos uma memória em `memory_ids` e o total de memórias dessas leituras, independentemente dos webhooks. Não inclui `304`, títulos isolados ou `get_memory` de gestor.
 
-No deploy, o Umami recebe no máximo um evento `api_usage` por minuto ativo. Os campos numéricos somam buscas, contextos, dicas, leituras individuais e criações bem-sucedidas (exceto `304`), leituras com consumo e memórias consumidas. O evento representa uma janela de uso. Não há identificação de visitantes, texto da consulta ou dados de canal. A entrega é aproximada: uma falha descarta a janela.
+No deploy, o Umami recebe no máximo um evento `api_usage` por minuto ativo. Os campos numéricos somam buscas, contextos, dicas, leituras individuais e criações bem-sucedidas (exceto `304`), leituras com consumo e memórias consumidas. O evento representa uma janela de uso. O cliente HTTP é o próprio serviço, identificado por `Engramind/<versão do Cargo> (aggregate metrics)`. As sessões registradas para esse emissor não representam visitantes. Nenhum texto de consulta ou dado de canal é enviado. A entrega é aproximada: uma falha descarta a janela.
 
 ## Retenção
 
