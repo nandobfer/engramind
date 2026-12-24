@@ -2,6 +2,17 @@
 
 Todas as mudanças relevantes do Engramind. Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); versões em [SemVer](https://semver.org/lang/pt-BR/).
 
+## [0.15.0] - 2026-12-24
+
+### Adicionado
+
+- `redator.provider` aceita `opencode_go` e `command_code`, com a API escolhida por modelo (inclusive nos de reserva) e o cabeçalho de sessão que os gateways exigem.
+- `redator.reasoning_effort`: nível de raciocínio do modelo principal no Redator e na consolidação.
+
+### Corrigido
+
+- `openai_compatible` envia `max_completion_tokens` à API da OpenAI. Os modelos novos (como `gpt-6-luna`) recusavam `max_tokens` com HTTP 400.
+
 ## [0.14.0] - 2026-12-23
 
 ### Adicionado

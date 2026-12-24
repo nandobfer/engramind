@@ -1,9 +1,11 @@
 //! Cliente LLM próprio sobre `reqwest` (desenho §3 e §12, decisão 0017), com saída JSON
-//! estruturada nos três adaptadores. A resposta é sempre validada de novo por quem chama.
+//! estruturada em todos os adaptadores. A resposta é sempre validada de novo por quem chama.
 
 mod anthropic;
+mod gateway;
 mod gemini;
 mod openai_compatible;
+mod openai_responses;
 
 use std::{future::Future, time::Duration};
 
@@ -11,7 +13,13 @@ use serde_json::Value;
 use thiserror::Error;
 use zeroize::Zeroizing;
 
-pub use self::{anthropic::Anthropic, gemini::Gemini, openai_compatible::OpenAiCompatible};
+pub use self::{
+    anthropic::Anthropic,
+    gateway::{CommandCode, OpencodeGo},
+    gemini::Gemini,
+    openai_compatible::OpenAiCompatible,
+    openai_responses::OpenAiResponses,
+};
 
 /// Uma chamada: o prompt do sistema, a mensagem do usuário e o esquema da saída.
 #[derive(Debug, Clone, PartialEq)]
@@ -27,6 +35,8 @@ pub struct LlmRequest {
     /// `None` omite o campo do corpo (padrão do provedor; os modelos que recusam
     /// `temperature` só funcionam assim).
     pub temperature: Option<f64>,
+    /// Nível de raciocínio (`redator.reasoning_effort`); `None` omite o campo do corpo.
+    pub reasoning_effort: Option<String>,
 }
 
 /// O objeto JSON devolvido e o uso informado pelo provedor.
@@ -86,6 +96,8 @@ pub enum Provider {
     OpenAiCompatible,
     Anthropic,
     Gemini,
+    OpencodeGo,
+    CommandCode,
 }
 
 impl Provider {
@@ -94,6 +106,8 @@ impl Provider {
             "openai_compatible" => Some(Self::OpenAiCompatible),
             "anthropic" => Some(Self::Anthropic),
             "gemini" => Some(Self::Gemini),
+            "opencode_go" => Some(Self::OpencodeGo),
+            "command_code" => Some(Self::CommandCode),
             _ => None,
         }
     }
@@ -103,6 +117,8 @@ impl Provider {
             Self::OpenAiCompatible => "openai_compatible",
             Self::Anthropic => "anthropic",
             Self::Gemini => "gemini",
+            Self::OpencodeGo => "opencode_go",
+            Self::CommandCode => "command_code",
         }
     }
 
@@ -112,6 +128,8 @@ impl Provider {
             Self::OpenAiCompatible => None,
             Self::Anthropic => Some("https://api.anthropic.com"),
             Self::Gemini => Some("https://generativelanguage.googleapis.com"),
+            Self::OpencodeGo => Some("https://opencode.ai/inference/go"),
+            Self::CommandCode => Some("https://api.commandcode.ai/provider"),
         }
     }
 
@@ -129,6 +147,8 @@ pub struct Endpoint {
     pub base_url: String,
     pub api_key: Option<Zeroizing<String>>,
     pub timeout: Duration,
+    /// Cabeçalhos do gateway, enviados junto dos do adaptador.
+    headers: Vec<(&'static str, Zeroizing<String>)>,
 }
 
 impl Endpoint {
@@ -143,7 +163,31 @@ impl Endpoint {
             base_url: base_url.trim_end_matches('/').to_owned(),
             api_key,
             timeout,
+            headers: Vec::new(),
         }
+    }
+
+    fn with_header(mut self, name: &'static str, value: String) -> Self {
+        self.headers.push((name, Zeroizing::new(value)));
+        self
+    }
+
+    /// A chave também como Bearer, nas rotas cujo adaptador usa outro cabeçalho.
+    fn with_bearer(self) -> Self {
+        match self
+            .api_key
+            .as_ref()
+            .map(|key| format!("Bearer {}", key.as_str()))
+        {
+            Some(value) => self.with_header("authorization", value),
+            None => self,
+        }
+    }
+
+    /// O mesmo destino num subcaminho da `base_url`.
+    fn under(mut self, path: &str) -> Self {
+        self.base_url.push_str(path);
+        self
     }
 }
 
@@ -153,6 +197,8 @@ pub enum AnyClient {
     OpenAiCompatible(OpenAiCompatible),
     Anthropic(Anthropic),
     Gemini(Gemini),
+    OpencodeGo(OpencodeGo),
+    CommandCode(CommandCode),
 }
 
 impl AnyClient {
@@ -161,6 +207,8 @@ impl AnyClient {
             Provider::OpenAiCompatible => Self::OpenAiCompatible(OpenAiCompatible::new(endpoint)),
             Provider::Anthropic => Self::Anthropic(Anthropic::new(endpoint)),
             Provider::Gemini => Self::Gemini(Gemini::new(endpoint)),
+            Provider::OpencodeGo => Self::OpencodeGo(OpencodeGo::new(endpoint)),
+            Provider::CommandCode => Self::CommandCode(CommandCode::new(endpoint)),
         }
     }
 }
@@ -171,6 +219,8 @@ impl LlmClient for AnyClient {
             Self::OpenAiCompatible(client) => client.complete_json(request).await,
             Self::Anthropic(client) => client.complete_json(request).await,
             Self::Gemini(client) => client.complete_json(request).await,
+            Self::OpencodeGo(client) => client.complete_json(request).await,
+            Self::CommandCode(client) => client.complete_json(request).await,
         }
     }
 }
@@ -296,6 +346,9 @@ pub(crate) async fn post_json(
     for (name, value) in headers {
         request = request.header(*name, *value);
     }
+    for (name, value) in &endpoint.headers {
+        request = request.header(*name, value.as_str());
+    }
     let response = request
         .send()
         .await
@@ -320,6 +373,9 @@ pub(crate) async fn get_json(
     let mut request = endpoint.http.get(url).timeout(endpoint.timeout);
     for (name, value) in headers {
         request = request.header(*name, *value);
+    }
+    for (name, value) in &endpoint.headers {
+        request = request.header(*name, value.as_str());
     }
     let response = request
         .send()

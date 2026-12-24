@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::support::{
     ADMIN_TOKEN, TestContext,
-    llm::{ScriptedLlm, anthropic, gemini, openai},
+    llm::{ScriptedLlm, anthropic, gemini, openai, responses},
 };
 
 const CHANNEL: &str = "eng/global";
@@ -1245,4 +1245,125 @@ async fn the_redator_never_replaces_a_client_title_and_unlocking_regenerates_it(
     assert_eq!(final_state["title"], "Vila de Pedra Alta");
     let job = &redact_jobs(&context, &id).await[0];
     assert_eq!(job["outcome"], "locked");
+}
+
+/// `test_redator` com uma proposta inteira.
+async fn propose(context: &TestContext, llm: &ScriptedLlm, extra: Value) -> (StatusCode, Value) {
+    let mut settings = json!({ "redator.base_url": llm.url, "redator.api_key": API_KEY });
+    for (key, value) in extra.as_object().expect("settings") {
+        settings[key] = value.clone();
+    }
+    context
+        .call(
+            "POST",
+            "/v1/settings/redator/test",
+            Some(ADMIN_TOKEN),
+            Some(json!({ "text": "Use cargo nextest localmente", "settings": settings })),
+        )
+        .await
+}
+
+#[tokio::test]
+async fn opencode_go_picks_the_api_of_each_model_and_sends_the_session() {
+    let (context, llm) = setup().await;
+    let output = json!({ "title": "Teste", "text": "Use cargo nextest localmente" });
+    // O principal (Responses) cai e a reserva responde por Messages; o catálogo é lido uma vez.
+    llm.push(
+        200,
+        json!({ "data": [
+            { "id": "luna", "api": { "responses": { "base_url": "https://outro.example/v1" } } },
+            { "id": "haiku", "api": { "messages": {} } },
+        ] }),
+    );
+    llm.push(503, json!({}));
+    llm.push(200, anthropic(output.clone()));
+    let settings = json!({
+        "redator.provider": "opencode_go",
+        "redator.model": "luna",
+        "redator.fallback_models": ["haiku"],
+        "redator.reasoning_effort": "low",
+    });
+    let (status, body) = propose(&context, &llm, settings.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["model"], "haiku");
+    let received = llm.received();
+    let paths: Vec<_> = received.iter().map(|call| call.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "/openai/v1/models",
+            "/openai/v1/responses",
+            "/anthropic/v1/messages"
+        ]
+    );
+    assert!(received[0].headers.get("authorization").is_none());
+    for call in &received[1..] {
+        assert!(call.headers.contains_key("x-opencode-session"));
+        assert_eq!(
+            call.headers["authorization"],
+            format!("Bearer {API_KEY}").as_str()
+        );
+    }
+    assert_eq!(received[1].body["reasoning"]["effort"], "low");
+    assert_eq!(received[1].body["max_output_tokens"], 16_384);
+    assert!(received[2].body.get("output_config").is_none());
+    assert_eq!(received[2].body["max_tokens"], 4096);
+
+    llm.push(200, responses(output));
+    let (status, body) = propose(&context, &llm, settings).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["title"], "Teste");
+    assert_eq!(llm.received().len(), 4);
+}
+
+#[tokio::test]
+async fn command_code_uses_messages_for_claude_and_chat_for_the_others() {
+    let (context, llm) = setup().await;
+    let output = json!({ "title": "Teste", "text": "Use cargo nextest localmente" });
+    for (model, reply, path) in [
+        (
+            "claude-haiku-5-5",
+            anthropic(output.clone()),
+            "/v1/messages",
+        ),
+        ("gpt-6-luna", openai(output.clone()), "/v1/chat/completions"),
+    ] {
+        llm.push(200, reply);
+        let (status, body) = propose(
+            &context,
+            &llm,
+            json!({ "redator.provider": "command_code", "redator.model": model }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let call = llm.received().pop().expect("request");
+        assert_eq!(call.path, path);
+        assert!(call.headers.contains_key("commandcode-session-id"));
+        assert_eq!(call.headers.get_all("authorization").iter().count(), 1);
+    }
+}
+
+#[tokio::test]
+async fn a_server_that_refuses_max_tokens_gets_max_completion_tokens() {
+    let (context, llm) = setup().await;
+    llm.push(
+        400,
+        json!({ "error": { "message": "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead." } }),
+    );
+    llm.push(
+        200,
+        openai(json!({ "title": "Teste", "text": "Use cargo nextest localmente" })),
+    );
+    let (status, body) = propose(
+        &context,
+        &llm,
+        json!({ "redator.provider": "openai_compatible", "redator.model": "gpt-6-luna", "redator.reasoning_effort": "low" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let received = llm.received();
+    assert_eq!(received[0].body["max_tokens"], 16_384);
+    assert!(received[1].body.get("max_tokens").is_none());
+    assert_eq!(received[1].body["max_completion_tokens"], 16_384);
+    assert_eq!(received[1].body["reasoning_effort"], "low");
 }

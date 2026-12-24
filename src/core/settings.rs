@@ -169,6 +169,7 @@ pub const REDATOR_TIMEOUT_MS: &str = "redator.timeout_ms";
 pub const REDATOR_MAX_ATTEMPTS: &str = "redator.max_attempts";
 pub const REDATOR_FALLBACK_MODELS: &str = "redator.fallback_models";
 pub const REDATOR_TEMPERATURE: &str = "redator.temperature";
+pub const REDATOR_REASONING_EFFORT: &str = "redator.reasoning_effort";
 pub const EMBEDDING_PROVIDER: &str = "embedding.provider";
 pub const EMBEDDING_MODEL: &str = "embedding.model";
 pub const EMBEDDING_BASE_URL: &str = "embedding.base_url";
@@ -211,7 +212,16 @@ pub const EMBEDDING_IDENTITY_KEYS: &[&str] = &[
     EMBEDDING_DOCUMENT_PREFIX,
 ];
 /// Provedores do Redator (`redator.provider`).
-pub const REDATOR_PROVIDERS: &[&str] = &["openai_compatible", "anthropic", "gemini"];
+pub const REDATOR_PROVIDERS: &[&str] = &[
+    "openai_compatible",
+    "anthropic",
+    "gemini",
+    "opencode_go",
+    "command_code",
+];
+/// Níveis de `redator.reasoning_effort`.
+pub const REASONING_EFFORTS: &[&str] =
+    &["none", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 /// Chaves globais que aparecem em `get_consumer_settings` (decisão 0035): o `settings.updated`
 /// global que muda alguma delas vai também aos apps sem token admin, só com essas chaves. Um
@@ -420,7 +430,7 @@ pub const SETTINGS: &[SettingSpec] = &[
         kind: SettingType::Choice(REDATOR_PROVIDERS),
         default: "null",
         channel_override: false,
-        description: "Provedor do LLM: OpenAI-compatível (`/chat/completions`), Anthropic (`/v1/messages`) ou Gemini (`generateContent`).",
+        description: "Provedor do LLM: OpenAI-compatível (`/chat/completions`), Anthropic (`/v1/messages`), Gemini (`generateContent`) ou os gateways por assinatura OpenCode Go e Command Code, que escolhem a API pelo modelo.",
         since: "0.6.0",
     },
     SettingSpec {
@@ -444,7 +454,7 @@ pub const SETTINGS: &[SettingSpec] = &[
         kind: SettingType::Url,
         default: "null",
         channel_override: false,
-        description: "URL base do provedor. Obrigatória no `openai_compatible` (por exemplo `https://api.openai.com/v1`); no `anthropic` e no `gemini`, vazia usa a URL oficial.",
+        description: "URL base do provedor. Obrigatória no `openai_compatible` (por exemplo `https://api.openai.com/v1`); nos demais, vazia usa a URL oficial.",
         since: "0.6.0",
     },
     SettingSpec {
@@ -516,6 +526,14 @@ pub const SETTINGS: &[SettingSpec] = &[
         channel_override: false,
         description: "Temperatura enviada ao LLM (Redator e consolidação). Vazio (`null`) omite o campo e usa o padrão do provedor — necessário nos modelos que recusam `temperature`.",
         since: "0.10.0",
+    },
+    SettingSpec {
+        key: REDATOR_REASONING_EFFORT,
+        kind: SettingType::Choice(REASONING_EFFORTS),
+        default: "null",
+        channel_override: false,
+        description: "Nível de raciocínio pedido ao modelo principal (Redator e consolidação). Vazio (`null`) omite o campo e usa o padrão do modelo; os de `redator.fallback_models` sempre usam o padrão. Os níveis aceitos dependem do modelo.",
+        since: "0.15.0",
     },
     SettingSpec {
         key: EMBEDDING_PROVIDER,
