@@ -2,6 +2,13 @@
 
 Todas as mudanças relevantes do Engramind. Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); versões em [SemVer](https://semver.org/lang/pt-BR/).
 
+## [0.14.0] - 2026-12-23
+
+### Adicionado
+
+- Coleta privada do Prometheus no deploy, mantendo a autenticação da API. Contadores de operações, falhas (inclusive de domínio no MCP), duração e consumo efetivo de memórias.
+- Envio opcional de contagens agregadas ao Umami em produção, com volume limitado e descarte silencioso em falha.
+
 ## [0.13.2] - 2026-11-30
 
 Compatibilidade do MCP com clientes da especificação 2026-07-28.

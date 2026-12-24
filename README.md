@@ -210,6 +210,8 @@ O serviço lê as variáveis do ambiente e de um `.env` no diretório atual. Ela
 | `CONTAINER_NAME` | sim (Compose) | — | Nome do contêiner. |
 | `API_IMAGE` | não (Compose) | `engramind-api:latest` | Imagem usada pelo Compose; obrigatória no override de deploy. |
 | `ENGRAMIND_NETWORK`, `S3_NETWORK` | não (Compose) | `engramind-network`, `minio-network` | Redes Docker externas. |
+| `PROMETHEUS_PRIVATE_ENABLED` | não | `false` | Em produção, habilita a porta interna 9464, restrita ao socket do coletor. |
+| `UMAMI_ENDPOINT`, `UMAMI_WEBSITE_ID`, `UMAMI_HOSTNAME` | não | desligado | Em produção, os três juntos ativam o envio HTTPS agregado de uso. |
 
 ## Primeiro acesso
 
@@ -258,6 +260,8 @@ curl "http://localhost:${APP_PORT}/health/ready"
 ```
 
 O banco fica em `/data/engramind.db`, num volume nomeado (`engramind-data`). Nunca monte o banco em NFS ou em bind mount compartilhado entre hosts. `./scripts/check-compose.sh` valida o Compose e o override de deploy sem subir nada.
+
+O override de produção também requer a rede externa `prometheus-network`. O alvo `engramind-api:9464/metrics` fica dentro do Docker. A porta da API mantém a exigência de token admin para `/metrics`. Para os contadores e o envio agregado ao Umami, veja [Operação](docs/guides/operacao.md#métricas).
 
 ## Desenvolvimento
 

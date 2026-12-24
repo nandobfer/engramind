@@ -479,6 +479,21 @@ async fn metrics_require_an_admin_read_token_and_label_operations() {
             "Fato para a fila aparecer nas metricas",
         )
         .await;
+    let (status, body) = context
+        .call(
+            "POST",
+            "/v1/memories/search",
+            Some(ADMIN_TOKEN),
+            Some(json!({ "query": "aparecer" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["results"].as_array().unwrap().len(), 1);
+    // O transporte MCP responde 200 mesmo quando o domínio rejeita a consulta.
+    context
+        .call_tool(ADMIN_TOKEN, "search_memories", json!({ "query": "" }))
+        .await;
+    context.call("CUSTOMVERB", "/v1/context", None, None).await;
 
     let response = context
         .send(
@@ -530,6 +545,20 @@ async fn metrics_require_an_admin_read_token_and_label_operations() {
     );
     assert!(has(&["engramind_build_info{", "version=\""]), "{text}");
     assert!(has(&["engramind_database_size_bytes"]), "{text}");
+    for (name, count) in [
+        ("engramind_operations_total", 2),
+        ("engramind_operation_duration_seconds_count", 2),
+        ("engramind_operation_failures_total", 1),
+        ("engramind_consumptions_total", 1),
+        ("engramind_memories_consumed_total", 1),
+    ] {
+        let expected = format!("{name}{{operation=\"search_memories\"}} {count}");
+        assert!(
+            text.lines().any(|line| line == expected),
+            "{expected}: {text}"
+        );
+    }
+    assert!(!text.contains("CUSTOMVERB") && !text.contains("aparecer") && !text.contains(CHANNEL));
     assert!(
         !text.contains(ADMIN_TOKEN) && !text.contains("legado"),
         "sem segredos nem slugs"

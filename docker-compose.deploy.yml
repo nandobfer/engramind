@@ -5,9 +5,24 @@
 # impede build/pull no servidor de produção.
 #
 # A imagem é informada por `API_IMAGE` (repositório:tag) e o serviço é recriado com
-# `docker compose up -d --no-build --pull never api`, reutilizando portas, redes, limites
-# e o `.env` do `docker-compose.yml` sem alterações.
+# `docker compose up -d --no-build --pull never api`. A rede adicional é interna ao
+# Docker: só APP_PORT é publicada pelo arquivo base.
 services:
   api:
     image: ${API_IMAGE:?defina API_IMAGE (repositório:tag)}
     pull_policy: never
+    environment:
+      PROMETHEUS_PRIVATE_ENABLED: "true"
+      UMAMI_ENDPOINT: https://analytics.nandoburgos.dev/api/send
+      UMAMI_WEBSITE_ID: b02c4856-cfe9-4786-b2c1-5adbfcf6ecd4
+      UMAMI_HOSTNAME: engramind.nandoburgos.dev
+    networks:
+      engramind: {}
+      s3: {}
+      prometheus:
+        aliases: [engramind-api]
+
+networks:
+  prometheus:
+    external: true
+    name: prometheus-network

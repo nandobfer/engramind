@@ -69,9 +69,18 @@ impl<S: Store> Core<S> {
         consumption: Consumption<'_>,
         groups: &[ChannelConsumption],
     ) {
-        if groups.iter().all(|group| group.memory_ids.is_empty()) {
+        let delivered = groups
+            .iter()
+            .map(|group| group.memory_ids.len() as u64)
+            .sum::<u64>();
+        if delivered == 0 {
             return;
         }
+        // Uma leitura pode alcançar vários canais ou nenhum destinatário de webhook.
+        metrics::counter!("engramind_consumptions_total", "operation" => consumption.operation)
+            .increment(1);
+        metrics::counter!("engramind_memories_consumed_total", "operation" => consumption.operation).increment(delivered);
+        crate::umami::consumed(delivered);
         let id = consumption_id();
         let mut events = Vec::new();
         for group in groups.iter().filter(|group| !group.memory_ids.is_empty()) {

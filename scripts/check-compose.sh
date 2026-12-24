@@ -86,5 +86,22 @@ case "$deploy" in
     *'"pull_policy":"never"'*) ;;
     *) fail 'docker-compose.deploy.yml must set pull_policy: never' ;;
 esac
+case "$config" in
+    *'prometheus-network'*|*'PROMETHEUS_PRIVATE_ENABLED'*|*'UMAMI_'*) fail 'telemetry must be opt-in outside deployment' ;;
+esac
+case "$deploy" in
+    *'"target":9464'*|*'"published":"9464"'*) fail 'the metrics port must stay private' ;;
+esac
+case "$deploy" in
+    *'"prometheus":{"name":"prometheus-network"'*'"external":true'*) ;;
+    *) fail 'prometheus-network must be external' ;;
+esac
+for field in '"engramind":{}' '"s3":{}' '"aliases":["engramind-api"]' \
+    '"PROMETHEUS_PRIVATE_ENABLED":"true"' '"UMAMI_ENDPOINT":"https://' '"UMAMI_HOSTNAME":' '"UMAMI_WEBSITE_ID":'; do
+    case "$deploy" in
+        *"$field"*) ;;
+        *) fail "missing network or telemetry setting in deployment: $field" ;;
+    esac
+done
 
 printf '%s\n' 'compose ok'

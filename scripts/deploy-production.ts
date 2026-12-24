@@ -175,7 +175,9 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): DeployConfig {
     throw new DeployError('DEPLOY_COMPOSE_FILES não pode ser vazio')
   }
 
-  const requiredNetworks = readList(env, 'DEPLOY_REQUIRED_NETWORKS', ['engramind-network', 'minio-network'])
+  // O override de produção sempre conecta a API à rede fixa do coletor.
+  const requiredNetworks = new Set(readList(env, 'DEPLOY_REQUIRED_NETWORKS', ['engramind-network', 'minio-network']))
+  requiredNetworks.add('prometheus-network')
 
   return {
     remoteDir: requireMatch(requireEnv(env, 'DEPLOY_REMOTE_DIR'), PATTERNS.remoteDir, 'DEPLOY_REMOTE_DIR'),
@@ -200,7 +202,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): DeployConfig {
     healthcheckIntervalMs: readInteger(env, 'DEPLOY_HEALTHCHECK_INTERVAL_MS', 5000),
     healthcheckTimeoutSeconds: readInteger(env, 'DEPLOY_HEALTHCHECK_TIMEOUT_SECONDS', 10),
     composeFiles,
-    requiredNetworks: requiredNetworks.map((network) => requireMatch(network, PATTERNS.network, 'DEPLOY_REQUIRED_NETWORKS')),
+    requiredNetworks: [...requiredNetworks].map((network) => requireMatch(network, PATTERNS.network, 'DEPLOY_REQUIRED_NETWORKS')),
     cleanupArchive: readBoolean(env, 'DEPLOY_CLEANUP_ARCHIVE', true),
   }
 }

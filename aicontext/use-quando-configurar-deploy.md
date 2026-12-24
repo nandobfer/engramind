@@ -34,6 +34,7 @@
 - `Deploy production` roda no runner self-hosted do servidor (labels `self-hosted`, `deploy-srv`), um serviço do ambiente gerenciado "GitHub Runner" do Opex, com o Docker do host e `DEPLOY_REMOTE_DIR` montado no mesmo caminho. Com o runner fora do ar, o job espera na fila.
 - O runner tem acesso ao Docker do servidor: só o job `deploy` o usa, só na `main`. O autor de um PR de fork pode editar o workflow, então o repositório exige aprovação para todo colaborador externo (Settings → Actions → General). Não afrouxe essa regra nem aprove PR de fork que mexa em `.github/workflows` sem revisar.
 - O servidor precisa de `DEPLOY_REMOTE_DIR/.env` e das redes externas; o pipeline não os cria.
+- O override adiciona `prometheus-network` e o alias `engramind-api`, sem publicar 9464. A pré-checagem inclui `prometheus-network` uma vez, mesmo com `DEPLOY_REQUIRED_NETWORKS` personalizada. Teste local: `node --test scripts/deploy-production.test.ts`. Só com `APP_ENV=production`: `PROMETHEUS_PRIVATE_ENABLED` ativa o listener privado (IP do socket, nunca headers); `UMAMI_ENDPOINT`, `UMAMI_WEBSITE_ID` e `UMAMI_HOSTNAME` juntos ativam as contagens agregadas. Ver decisão 0036.
 - Rollback de imagem só sem migração nova; com migração nova, restaure do Litestream.
 
 ## Reverse proxy

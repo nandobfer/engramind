@@ -274,13 +274,18 @@ impl<S: Store> Core<S> {
                 "required_scope": "read",
             })));
         }
+        Ok(self.collect_metrics().await)
+    }
+
+    /// Só depois da autorização do admin ou da verificação do socket do Prometheus.
+    pub(crate) async fn collect_metrics(&self) -> MetricsSnapshot {
         let ready = self
             .store()
             .ready()
             .await
             .is_ok_and(|ready| ready.migrations.is_current());
         let sample = self.backup_sample();
-        Ok(MetricsSnapshot {
+        MetricsSnapshot {
             ready,
             jobs: self.store().job_counts().await.unwrap_or_default(),
             database_size_bytes: self.store().database_size().await.ok(),
@@ -289,6 +294,6 @@ impl<S: Store> Core<S> {
                     .latest
                     .map(|latest| (sample.checked_at - latest).num_seconds().max(0))
             }),
-        })
+        }
     }
 }
