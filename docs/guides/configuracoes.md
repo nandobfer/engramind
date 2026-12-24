@@ -45,10 +45,10 @@ No REST, `PUT /v1/settings` com `{ "limits.rate_per_minute": 1200 }`; no MCP, `u
 | `context.focus_min_score` | number | 0.35 | 0 a 1 | não | Cosseno mínimo para uma memória contar como relevante ao `focus` de `get_context` (o FTS5 conta qualquer termo casado). Entra na `version` só dos pedidos com foco. |
 | `context.focus_embed_timeout_ms` | integer | 1500 | 100 a 10000 | não | Prazo do embedding do `focus`; vencido ou com falha, o foco segue só com o FTS5 (`focus_mode: text`). |
 | `redator.enabled` | boolean | true | — | não | Liga o Redator. Desligado (ou sem provedor, modelo e chave), toda memória nova recebe `title_state = fallback`, sem chamar o LLM. |
-| `redator.provider` | enum | — | `openai_compatible`, `anthropic`, `gemini` | não | Provedor do LLM: OpenAI-compatível (`/chat/completions`), Anthropic (`/v1/messages`) ou Gemini (`generateContent`). |
+| `redator.provider` | enum | — | `openai_compatible`, `anthropic`, `gemini`, `opencode_go`, `command_code` | não | Provedor do LLM: OpenAI-compatível (`/chat/completions`), Anthropic (`/v1/messages`), Gemini (`generateContent`) ou os gateways por assinatura OpenCode Go e Command Code, que escolhem a API pelo modelo. |
 | `redator.model` | text | — | 1 a 200 caracteres | não | Modelo principal do Redator. |
 | `redator.api_key` | secret | — | só gravado (`set_secret`) | não | Chave de API do provedor, cifrada com `SECRETS_KEY`. Grave com `set_secret`; opcional só no `openai_compatible` (servidores locais). |
-| `redator.base_url` | url | — | `http://` ou `https://` | não | URL base do provedor. Obrigatória no `openai_compatible` (por exemplo `https://api.openai.com/v1`); no `anthropic` e no `gemini`, vazia usa a URL oficial. |
+| `redator.base_url` | url | — | `http://` ou `https://` | não | URL base do provedor. Obrigatória no `openai_compatible` (por exemplo `https://api.openai.com/v1`); nos demais, vazia usa a URL oficial. |
 | `redator.instructions` | text | — | 1 a 4000 caracteres | sim | Instruções acrescentadas ao prompt do sistema do Redator (o canal substitui a global). |
 | `redator.rewrite_text` | boolean | true | — | sim | O Redator também revisa o texto (nova revisão `system/redator`); `false` gera só o título. |
 | `redator.title_max` | integer | 100 | 20 a 300 | não | Caracteres máximos do título gerado; título maior invalida a resposta. |
@@ -57,6 +57,7 @@ No REST, `PUT /v1/settings` com `{ "limits.rate_per_minute": 1200 }`; no MCP, `u
 | `redator.max_attempts` | integer | 3 | 1 a 10 | não | Tentativas do job `redact` (backoff de 2 s × 2ⁿ, teto de 10 min); esgotadas, `title_state = fallback`. |
 | `redator.fallback_models` | list | [] | até 5 itens de 1 a 200 caracteres | não | Modelos tentados em ordem quando o principal falha por indisponibilidade, limite (429) ou tempo limite. |
 | `redator.temperature` | number | — | 0 a 2 | não | Temperatura enviada ao LLM (Redator e consolidação). Vazio (`null`) omite o campo e usa o padrão do provedor — necessário nos modelos que recusam `temperature`. |
+| `redator.reasoning_effort` | enum | — | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | não | Nível de raciocínio pedido ao modelo principal (Redator e consolidação). Vazio (`null`) omite o campo e usa o padrão do modelo; os de `redator.fallback_models` sempre usam o padrão. Os níveis aceitos dependem do modelo. |
 | `embedding.provider` | enum | `local` | `local`, `openai_compatible`, `ollama`, `gemini`, `off` | não | Quem gera os vetores: `local` (fastembed no próprio serviço), `openai_compatible` (`POST /embeddings`), `ollama` (`/api/embed`), `gemini` (`batchEmbedContents`) ou `off` (só busca textual). Trocar valida o provedor e reindexa. |
 | `embedding.model` | text | `multilingual-e5-small` | 1 a 200 caracteres | não | Modelo de embedding (nunca de chat). No `local`, um dos de `list_embedding_models`. Trocar reindexa. |
 | `embedding.base_url` | url | — | `http://` ou `https://` | não | URL base do provedor remoto. Obrigatória no `openai_compatible` (por exemplo `https://api.openai.com/v1`) e no `ollama` (por exemplo `http://127.0.0.1:11434`); no `gemini`, vazia usa a URL oficial. |
@@ -116,7 +117,11 @@ O Redator dá a cada memória um título de uma linha e, com `redator.rewrite_te
 
 `test_redator` chama o LLM com um texto de exemplo e devolve `{ title, text, model, latency_ms }`, sem gravar memória nenhuma (só a linha de `llm_calls`, com `purpose = test`). `settings` propõe uma configuração (chaves `redator.*`, inclusive `redator.api_key` em claro) usada só no teste, sem salvar. Sem provedor, modelo, URL ou chave, `400 PROVIDER_NOT_CONFIGURED` com as chaves em `details.missing`; recusa do provedor (HTTP 4xx: chave, modelo ou parâmetro que ele não aceita), `422 PROVIDER_REJECTED` com o status e a mensagem do provedor em `details.reason` (também gravada em `llm_calls.error`); indisponibilidade ou resposta inválida, `502 PROVIDER_FAILED`; tempo limite, `504 PROVIDER_TIMEOUT`. A guarda de sentido não é aplicada no teste. Exige `write`.
 
-`redator.temperature` vale para o Redator e para o consolidador. Vazio (o padrão) **não envia** o campo e o provedor usa o padrão do modelo; é o único jeito de usar modelos que recusam `temperature` (a família 5.5 da Anthropic responde `400 "temperature is deprecated for this model"`). Com um valor de 0 a 2, os três adaptadores o enviam (`generationConfig.temperature` no Gemini).
+`redator.temperature` vale para o Redator e para o consolidador. Vazio (o padrão) **não envia** o campo e o provedor usa o padrão do modelo; é o único jeito de usar modelos que recusam `temperature` (a família 5.5 da Anthropic responde `400 "temperature is deprecated for this model"`). Com um valor de 0 a 2, todos os adaptadores o enviam (`generationConfig.temperature` no Gemini).
+
+`redator.reasoning_effort` pede um nível de raciocínio ao modelo principal: `reasoning_effort` no Chat Completions, `reasoning.effort` no Responses, `output_config.effort` na Anthropic e `thinkingConfig.thinkingLevel` no Gemini. Com ele, o limite de saída sobe de 4096 para 16384 tokens. Um nível que o modelo não aceita volta como `422 PROVIDER_REJECTED` no `test_redator`.
+
+`opencode_go` e `command_code` usam a chave da assinatura e dispensam `redator.base_url`. A API é escolhida por modelo, inclusive nos de `redator.fallback_models`: o OpenCode Go segue o catálogo público do gateway (guardado por 1 h; sem ele, decide pelo nome do modelo), e o Command Code usa Messages nos `claude-*` e Chat Completions nos demais.
 
 ```bash
 engramind settings test-redator --text "Use cargo nextest para os testes locais."

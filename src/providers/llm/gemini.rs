@@ -77,6 +77,9 @@ impl LlmClient for Gemini {
         if let Some(temperature) = request.temperature {
             body["generationConfig"]["temperature"] = json!(temperature);
         }
+        if let Some(effort) = &request.reasoning_effort {
+            body["generationConfig"]["thinkingConfig"] = json!({ "thinkingLevel": effort });
+        }
         let key = self
             .endpoint
             .api_key

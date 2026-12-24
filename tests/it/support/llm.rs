@@ -137,3 +137,16 @@ pub fn gemini(content: Value) -> Value {
         "usageMetadata": { "promptTokenCount": 100, "candidatesTokenCount": 20 },
     })
 }
+
+/// Resposta da API Responses, com um item de raciocínio antes da mensagem.
+pub fn responses(content: Value) -> Value {
+    json!({
+        "output": [
+            { "type": "reasoning", "summary": [] },
+            { "type": "message", "role": "assistant", "content": [
+                { "type": "output_text", "text": content.to_string() },
+            ] },
+        ],
+        "usage": { "input_tokens": 90, "output_tokens": 15 },
+    })
+}

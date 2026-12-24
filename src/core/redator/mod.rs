@@ -28,8 +28,8 @@ use super::{
     settings::{
         self, REDATOR_API_KEY, REDATOR_BASE_URL, REDATOR_ENABLED, REDATOR_FALLBACK_MODELS,
         REDATOR_INSTRUCTIONS, REDATOR_MAX_ATTEMPTS, REDATOR_MIN_SIMILARITY, REDATOR_MODEL,
-        REDATOR_PROVIDER, REDATOR_REWRITE_TEXT, REDATOR_TEMPERATURE, REDATOR_TIMEOUT_MS,
-        REDATOR_TITLE_MAX, SettingsSnapshot,
+        REDATOR_PROVIDER, REDATOR_REASONING_EFFORT, REDATOR_REWRITE_TEXT, REDATOR_TEMPERATURE,
+        REDATOR_TIMEOUT_MS, REDATOR_TITLE_MAX, SettingsSnapshot,
     },
 };
 use crate::{
@@ -44,6 +44,8 @@ pub const SYSTEM_APP: &str = "system";
 pub const REDATOR_AGENT: &str = "redator";
 const SCHEMA_NAME: &str = "redator_result";
 const MAX_OUTPUT_TOKENS: u32 = 4096;
+/// Com raciocínio pedido, os tokens dele contam no mesmo limite.
+const MAX_REASONING_OUTPUT_TOKENS: u32 = 16_384;
 const LEASE_MARGIN: Duration = Duration::from_secs(60);
 const MAX_ERROR_CHARS: usize = 200;
 
@@ -64,6 +66,8 @@ pub struct RedatorConfig {
     pub fallback_models: Vec<String>,
     /// `None` omite o campo na chamada (padrão do provedor).
     pub temperature: Option<f64>,
+    /// `None` omite o campo na chamada (padrão do modelo).
+    pub reasoning_effort: Option<String>,
     pub text_min: usize,
     pub text_max: usize,
 }
@@ -73,6 +77,7 @@ pub struct Ready {
     pub provider: Provider,
     pub models: Vec<String>,
     pub temperature: Option<f64>,
+    pub reasoning_effort: Option<String>,
     pub client: AnyClient,
 }
 
@@ -112,6 +117,7 @@ impl RedatorConfig {
             max_attempts: snapshot.whole(REDATOR_MAX_ATTEMPTS).max(1),
             fallback_models: snapshot.text_list(REDATOR_FALLBACK_MODELS),
             temperature: snapshot.optional_number(REDATOR_TEMPERATURE),
+            reasoning_effort: snapshot.optional_text(REDATOR_REASONING_EFFORT),
             text_min: snapshot.text_min(),
             text_max: snapshot.text_max(overrides),
         }
@@ -156,6 +162,7 @@ impl RedatorConfig {
             provider,
             models,
             temperature: self.temperature,
+            reasoning_effort: self.reasoning_effort.clone(),
             client: AnyClient::new(
                 provider,
                 Endpoint::new(http.clone(), &base_url, self.api_key.clone(), self.timeout),
@@ -347,14 +354,20 @@ impl<S: Store> Core<S> {
         let mut calls = Vec::new();
         let mut failure = Failure::Llm(LlmError::Unavailable);
         for (index, model) in ready.models.iter().enumerate() {
+            // O nível é do modelo principal: os de reserva podem não o aceitar.
+            let reasoning_effort = ready.reasoning_effort.clone().filter(|_| index == 0);
             let request = LlmRequest {
                 model: model.clone(),
                 system: prompt.system.clone(),
                 user: prompt.user.clone(),
                 schema_name: prompt.schema_name,
                 schema: prompt.schema.clone(),
-                max_output_tokens: MAX_OUTPUT_TOKENS,
+                max_output_tokens: match reasoning_effort.as_deref() {
+                    None | Some("none") => MAX_OUTPUT_TOKENS,
+                    Some(_) => MAX_REASONING_OUTPUT_TOKENS,
+                },
                 temperature: ready.temperature,
+                reasoning_effort,
             };
             let at = ids::timestamp(ids::now());
             let began = Instant::now();

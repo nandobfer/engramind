@@ -36,6 +36,12 @@ impl LlmClient for Anthropic {
         if let Some(temperature) = request.temperature {
             body["temperature"] = json!(temperature);
         }
+        // A API não tem `none` (é o próprio padrão) nem `minimal`.
+        match request.reasoning_effort.as_deref() {
+            None | Some("none") => {}
+            Some("minimal") => body["output_config"] = json!({ "effort": "low" }),
+            Some(effort) => body["output_config"] = json!({ "effort": effort }),
+        }
         let key = self
             .endpoint
             .api_key
